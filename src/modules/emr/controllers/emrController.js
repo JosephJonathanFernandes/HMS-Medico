@@ -1,5 +1,5 @@
 import MedicalRecord from '../models/MedicalRecord.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { asyncHandler, AppError, canAccessPatient, pagination } from '../../../common/index.js';
 
 // create a new medical record (a visit)
 export const createRecord = asyncHandler(async (req, res, next) => {
@@ -19,17 +19,18 @@ export const createRecord = asyncHandler(async (req, res, next) => {
 
 // get records (filter by patient or doctor)
 export const getRecords = asyncHandler(async (req, res) => {
-  const { patientId, doctorId, page = 1, limit = 10 } = req.query;
+  const { patientId, doctorId } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = {};
-  if (patientId) query.patientId = patientId;
+  if (req.patientScope) query.patientId = req.patientScope;
+  else if (patientId) query.patientId = patientId;
   if (doctorId) query.doctorId = doctorId;
 
-  const skip = (page - 1) * limit;
   const records = await MedicalRecord.find(query)
     .sort({ visitDate: -1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await MedicalRecord.countDocuments(query);
 
@@ -37,13 +38,17 @@ export const getRecords = asyncHandler(async (req, res) => {
     status: 'success',
     results: records.length,
     total,
-    page: Number(page),
+    page,
     data: { records }
   });
 });
 
 // get patient history - all records for one patient
-export const getPatientHistory = asyncHandler(async (req, res) => {
+export const getPatientHistory = asyncHandler(async (req, res, next) => {
+  if (req.patientScope && req.params.patientId !== req.patientScope) {
+    return next(new AppError('Patient not found', 404));
+  }
+
   const records = await MedicalRecord.find({ patientId: req.params.patientId })
     .sort({ visitDate: 1 });
 
@@ -57,7 +62,9 @@ export const getPatientHistory = asyncHandler(async (req, res) => {
 // get single record
 export const getRecord = asyncHandler(async (req, res, next) => {
   const record = await MedicalRecord.findById(req.params.id);
-  if (!record) return next(new AppError('Record not found', 404));
+  if (!record || !canAccessPatient(req, record.patientId)) {
+    return next(new AppError('Record not found', 404));
+  }
 
   res.json({ status: 'success', data: { record } });
 });

@@ -37,15 +37,15 @@ scripts/                Local MongoDB + seed helpers
 src/app.js              Express app: middleware, API routes, static frontend
 src/server.js           Connects to MongoDB, then listens
 src/config/db.js        Cached Mongoose connection + optional demo seeding
-src/common/             Shared middleware, errors, async wrapper
+src/common/             Shared middleware, errors, services, async wrapper
 src/modules/<name>/     Feature module: models/, controllers/, routes/, validators/
 src/seed/demoData.js    Fixed-ID demo fixtures
 test/                   Frontend and app tests (node:test)
 ```
 
-The nine feature modules are `auth`, `patients`, `doctors`, `appointments`,
-`emr`, `lab`, `pharmacy`, `billing`, and `notifications`; each is mounted under
-`/api/<module>` in `src/app.js`.
+The ten feature modules are `auth`, `patients`, `doctors`, `appointments`,
+`emr`, `lab`, `pharmacy`, `billing`, `notifications`, and `admin`; each is
+mounted under `/api/<module>` in `src/app.js`.
 
 ## Invariants
 
@@ -62,7 +62,8 @@ The nine feature modules are `auth`, `patients`, `doctors`, `appointments`,
   `{ status, results, total, page, data: { <collection> } }`. Soft deletes set
   `isActive: false`; list queries filter `isActive: true`.
 - Cross-module references are string IDs (`patientId`, `doctorId`, ...), not
-  Mongoose `populate` refs.
+  Mongoose `populate` refs. Read-only cross-module lookups belong in
+  `src/common/services/`.
 - The frontend is buildless and hash-routed: load `workspace.js` before
   `app.js`, and `esc()` every API value before putting it in `innerHTML`.
 - Demo records use fixed IDs in `src/seed/demoData.js`; seeding is idempotent

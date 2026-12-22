@@ -82,7 +82,7 @@ export const refreshToken = asyncHandler(async (req, res, next) => {
     const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select('+refreshToken');
 
-    if (!user || user.refreshToken !== refreshToken) {
+    if (!user || !user.isActive || user.refreshToken !== refreshToken) {
       return next(new AppError('Invalid refresh token', 401));
     }
 
@@ -120,6 +120,7 @@ export const changePassword = asyncHandler(async (req, res, next) => {
   }
 
   user.password = newPassword;
+  user.refreshToken = null;
   await user.save();
 
   res.json({ status: 'success', message: 'Password changed' });
@@ -154,6 +155,7 @@ export const resetPassword = asyncHandler(async (req, res, next) => {
   user.password = newPassword;
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
+  user.refreshToken = null;
   await user.save();
 
   res.json({ status: 'success', message: 'Password reset done' });

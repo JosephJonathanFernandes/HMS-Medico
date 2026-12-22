@@ -11,6 +11,11 @@ export const createDrugSchema = Joi.object({
   isActive: Joi.boolean().optional()
 });
 
+export const updateDrugSchema = createDrugSchema.fork(
+  ['name'],
+  (field) => field.optional()
+);
+
 export const addStockSchema = Joi.object({
   quantity: Joi.number().integer().positive().required()
 });

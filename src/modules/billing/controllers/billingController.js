@@ -1,5 +1,5 @@
 import Invoice from '../models/Invoice.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { asyncHandler, AppError, canAccessPatient, pagination } from '../../../common/index.js';
 
 // helper - work out amount for each line + subtotal
 const buildItems = (items) => {
@@ -73,17 +73,18 @@ export const createInvoice = asyncHandler(async (req, res, next) => {
 
 // list invoices (filter by patient or status)
 export const getInvoices = asyncHandler(async (req, res) => {
-  const { patientId, status, page = 1, limit = 10 } = req.query;
+  const { patientId, status } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = {};
-  if (patientId) query.patientId = patientId;
+  if (req.patientScope) query.patientId = req.patientScope;
+  else if (patientId) query.patientId = patientId;
   if (status) query.status = status;
 
-  const skip = (page - 1) * limit;
   const invoices = await Invoice.find(query)
     .sort({ createdAt: -1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await Invoice.countDocuments(query);
 
@@ -91,7 +92,7 @@ export const getInvoices = asyncHandler(async (req, res) => {
     status: 'success',
     results: invoices.length,
     total,
-    page: Number(page),
+    page,
     data: { invoices }
   });
 });
@@ -99,7 +100,9 @@ export const getInvoices = asyncHandler(async (req, res) => {
 // get single invoice
 export const getInvoice = asyncHandler(async (req, res, next) => {
   const invoice = await Invoice.findById(req.params.id);
-  if (!invoice) return next(new AppError('Invoice not found', 404));
+  if (!invoice || !canAccessPatient(req, invoice.patientId)) {
+    return next(new AppError('Invoice not found', 404));
+  }
 
   res.json({ status: 'success', data: { invoice } });
 });

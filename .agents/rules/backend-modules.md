@@ -22,7 +22,9 @@ description: Backend module conventions for HMS-Medico controllers, routes, mode
 - List endpoints must honor the pagination and response contract in
   `AGENTS.md`; coerce `page`/`limit` with `Number(...)` before using them.
 - Store cross-module references as string IDs. Do not import another module's
-  model to populate or cascade writes; modules talk through IDs.
+  model to populate or cascade writes; modules talk through IDs. Read-only
+  cross-module lookups (such as doctor availability before booking) belong in
+  `src/common/services/`.
 - Status transitions belong in the controller (for example, a lab result marks
   an order `completed`; a cancelled record cannot be paid or completed).
 - After changing a module, use the `verify-changes` skill.

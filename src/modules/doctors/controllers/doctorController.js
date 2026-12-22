@@ -1,5 +1,5 @@
 import Doctor from '../models/Doctor.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { asyncHandler, AppError, escapeRegex, pagination } from '../../../common/index.js';
 
 // create a new doctor/staff
 export const createDoctor = asyncHandler(async (req, res, next) => {
@@ -13,7 +13,8 @@ export const createDoctor = asyncHandler(async (req, res, next) => {
 
 // get all doctors (with optional search + filters + pagination)
 export const getDoctors = asyncHandler(async (req, res) => {
-  const { search, specialization, department, staffType, page = 1, limit = 10 } = req.query;
+  const { search, specialization, department, staffType } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = { isActive: true };
 
@@ -23,18 +24,18 @@ export const getDoctors = asyncHandler(async (req, res) => {
 
   // search by name or email
   if (search) {
+    const term = escapeRegex(search);
     query.$or = [
-      { firstName: { $regex: search, $options: 'i' } },
-      { lastName: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } }
+      { firstName: { $regex: term, $options: 'i' } },
+      { lastName: { $regex: term, $options: 'i' } },
+      { email: { $regex: term, $options: 'i' } }
     ];
   }
 
-  const skip = (page - 1) * limit;
   const doctors = await Doctor.find(query)
     .sort({ createdAt: -1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await Doctor.countDocuments(query);
 
@@ -42,14 +43,14 @@ export const getDoctors = asyncHandler(async (req, res) => {
     status: 'success',
     results: doctors.length,
     total,
-    page: Number(page),
+    page,
     data: { doctors }
   });
 });
 
 // get single doctor by id
 export const getDoctor = asyncHandler(async (req, res, next) => {
-  const doctor = await Doctor.findById(req.params.id);
+  const doctor = await Doctor.findOne({ _id: req.params.id, isActive: true });
   if (!doctor) return next(new AppError('Doctor not found', 404));
 
   res.json({ status: 'success', data: { doctor } });
@@ -78,7 +79,7 @@ export const updateAvailability = asyncHandler(async (req, res, next) => {
   const doctor = await Doctor.findByIdAndUpdate(
     req.params.id,
     { availability },
-    { new: true }
+    { new: true, runValidators: true }
   );
   if (!doctor) return next(new AppError('Doctor not found', 404));
 

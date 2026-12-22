@@ -1,6 +1,6 @@
 import Drug from '../models/Drug.js';
 import Dispense from '../models/Dispense.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { asyncHandler, AppError, escapeRegex, pagination } from '../../../common/index.js';
 
 /* ---------- Drug Inventory ---------- */
 
@@ -23,7 +23,7 @@ export const getDrugs = asyncHandler(async (req, res) => {
 
   const query = { isActive: true };
   if (category) query.category = category;
-  if (search) query.name = { $regex: search, $options: 'i' };
+  if (search) query.name = { $regex: escapeRegex(search), $options: 'i' };
 
   const drugs = await Drug.find(query).sort({ name: 1 });
 
@@ -36,7 +36,7 @@ export const getDrugs = asyncHandler(async (req, res) => {
 
 // get single drug
 export const getDrug = asyncHandler(async (req, res, next) => {
-  const drug = await Drug.findById(req.params.id);
+  const drug = await Drug.findOne({ _id: req.params.id, isActive: true });
   if (!drug) return next(new AppError('Drug not found', 404));
 
   res.json({ status: 'success', data: { drug } });
@@ -117,46 +117,68 @@ export const dispenseDrugs = asyncHandler(async (req, res, next) => {
       drugName: drug.name,
       quantity: item.quantity,
       price: drug.price,
-      subtotal,
-      _drug: drug // keep reference for the second pass
+      subtotal
     });
   }
 
-  // second pass - decrement stock now that all items are valid
-  for (const di of dispenseItems) {
-    di._drug.stock -= di.quantity;
-    await di._drug.save();
-    delete di._drug; // don't store the mongoose doc in the dispense record
+  // second pass - decrement with a conditional update so concurrent requests
+  // cannot oversell. Roll back earlier items if a later one fails.
+  const applied = [];
+  const restoreStock = async () => {
+    await Promise.allSettled(
+      applied.map((item) =>
+        Drug.updateOne({ _id: item.drugId }, { $inc: { stock: item.quantity } })
+      )
+    );
+  };
+
+  try {
+    for (const item of dispenseItems) {
+      const updated = await Drug.findOneAndUpdate(
+        { _id: item.drugId, stock: { $gte: item.quantity } },
+        { $inc: { stock: -item.quantity } },
+        { new: true }
+      );
+      if (!updated) {
+        await restoreStock();
+        return next(new AppError(`Not enough stock for ${item.drugName}`, 400));
+      }
+      applied.push(item);
+    }
+
+    const dispense = await Dispense.create({
+      patientId,
+      patientName,
+      recordId,
+      items: dispenseItems,
+      totalAmount,
+      dispensedBy: req.user.id
+    });
+
+    res.status(201).json({
+      status: 'success',
+      message: 'Drugs dispensed',
+      data: { dispense }
+    });
+  } catch (error) {
+    await restoreStock();
+    throw error;
   }
-
-  const dispense = await Dispense.create({
-    patientId,
-    patientName,
-    recordId,
-    items: dispenseItems,
-    totalAmount,
-    dispensedBy: req.user.id
-  });
-
-  res.status(201).json({
-    status: 'success',
-    message: 'Drugs dispensed',
-    data: { dispense }
-  });
 });
 
 // list dispense records (filter by patient)
 export const getDispenses = asyncHandler(async (req, res) => {
-  const { patientId, page = 1, limit = 10 } = req.query;
+  const { patientId } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = {};
-  if (patientId) query.patientId = patientId;
+  if (req.patientScope) query.patientId = req.patientScope;
+  else if (patientId) query.patientId = patientId;
 
-  const skip = (page - 1) * limit;
   const dispenses = await Dispense.find(query)
     .sort({ createdAt: -1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await Dispense.countDocuments(query);
 
@@ -164,7 +186,7 @@ export const getDispenses = asyncHandler(async (req, res) => {
     status: 'success',
     results: dispenses.length,
     total,
-    page: Number(page),
+    page,
     data: { dispenses }
   });
 });

@@ -21,7 +21,9 @@ const oid = (kind, n) => `5eed${KIND[kind]}${String(n).padStart(18, '0')}`;
 // dates relative to "today" so the demo always has past, current and upcoming items
 const day = (offset) => {
   const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset));
+  // Use the local calendar date but store UTC midnight, matching date-only
+  // query values parsed from "YYYY-MM-DD".
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + offset));
 };
 
 // ---------- patients ----------

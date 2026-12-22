@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { seedDemoData, hasData } from '../seed/demoData.js';
+import { seedDemoData } from '../seed/demoData.js';
 
 let pending = null;
 
@@ -13,13 +13,12 @@ export const connectDb = () => {
   pending ??= mongoose
     .connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 })
     .then(async (m) => {
-      // SEED_DEMO=true loads the demo data when the database is empty.
+      // SEED_DEMO=true inserts any missing demo records. Seeding is idempotent
+      // and only touches the fixed demo IDs, so it also repairs partial data.
       if (process.env.SEED_DEMO === 'true') {
         try {
-          if (!(await hasData())) {
-            await seedDemoData();
-            console.log('Demo data seeded');
-          }
+          await seedDemoData();
+          console.log('Demo data ready');
         } catch (err) {
           console.error('Demo seeding failed:', err.message);
         }

@@ -1,5 +1,5 @@
 import Patient from '../models/Patient.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { asyncHandler, AppError, escapeRegex, pagination } from '../../../common/index.js';
 
 // create a new patient
 export const createPatient = asyncHandler(async (req, res, next) => {
@@ -13,25 +13,27 @@ export const createPatient = asyncHandler(async (req, res, next) => {
 
 // get all patients (with optional search + pagination)
 export const getPatients = asyncHandler(async (req, res) => {
-  const { search, page = 1, limit = 10 } = req.query;
+  const { search } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = { isActive: true };
+  if (req.patientScope) query._id = req.patientScope;
 
   // search by name, email or phone
   if (search) {
+    const term = escapeRegex(search);
     query.$or = [
-      { firstName: { $regex: search, $options: 'i' } },
-      { lastName: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } },
-      { phone: { $regex: search, $options: 'i' } }
+      { firstName: { $regex: term, $options: 'i' } },
+      { lastName: { $regex: term, $options: 'i' } },
+      { email: { $regex: term, $options: 'i' } },
+      { phone: { $regex: term, $options: 'i' } }
     ];
   }
 
-  const skip = (Number(page) - 1) * Number(limit);
   const patients = await Patient.find(query)
     .sort({ createdAt: -1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await Patient.countDocuments(query);
 
@@ -39,14 +41,18 @@ export const getPatients = asyncHandler(async (req, res) => {
     status: 'success',
     results: patients.length,
     total,
-    page: Number(page),
+    page,
     data: { patients }
   });
 });
 
 // get single patient by id
 export const getPatient = asyncHandler(async (req, res, next) => {
-  const patient = await Patient.findById(req.params.id);
+  if (req.patientScope && req.params.id !== req.patientScope) {
+    return next(new AppError('Patient not found', 404));
+  }
+
+  const patient = await Patient.findOne({ _id: req.params.id, isActive: true });
   if (!patient) return next(new AppError('Patient not found', 404));
 
   res.json({ status: 'success', data: { patient } });

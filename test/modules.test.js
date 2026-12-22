@@ -6,6 +6,7 @@ import Invoice from '../src/modules/billing/models/Invoice.js';
 import Doctor from '../src/modules/doctors/models/Doctor.js';
 import MedicalRecord from '../src/modules/emr/models/MedicalRecord.js';
 import LabOrder from '../src/modules/lab/models/LabOrder.js';
+import Notification from '../src/modules/notifications/models/Notification.js';
 import Patient from '../src/modules/patients/models/Patient.js';
 import { addStockSchema } from '../src/modules/pharmacy/validators/pharmacyValidator.js';
 import validate from '../src/common/middleware/validate.js';
@@ -14,6 +15,7 @@ import { createInvoice } from '../src/modules/billing/controllers/billingControl
 import { getDoctors } from '../src/modules/doctors/controllers/doctorController.js';
 import { addPrescription } from '../src/modules/emr/controllers/emrController.js';
 import { enterResult } from '../src/modules/lab/controllers/labController.js';
+import { getNotifications } from '../src/modules/notifications/controllers/notificationController.js';
 import { getPatients } from '../src/modules/patients/controllers/patientController.js';
 
 // Run a controller without a database: resolve with the JSON body on success,
@@ -88,7 +90,15 @@ test('doctor list filters department on the department field', async () => {
 test('appointment slots allow back-to-back visits but reject overlaps', async () => {
   const find = Appointment.find;
   const create = Appointment.create;
+  const findOne = Doctor.findOne;
   try {
+    Doctor.findOne = () => ({
+      select: async () => ({
+        availability: [
+          { day: 'tuesday', startTime: '10:00', endTime: '12:00', isAvailable: true },
+        ],
+      }),
+    });
     Appointment.find = async () => [
       { startTime: '10:00', endTime: '10:30' },
     ];
@@ -121,9 +131,17 @@ test('appointment slots allow back-to-back visits but reject overlaps', async ()
     });
     assert.equal(result.ok, false);
     assert.equal(result.error.statusCode, 400);
+
+    result = await callController(bookAppointment, {
+      user: { id: 'u1' },
+      body: { ...base, startTime: '09:00', endTime: '09:30' },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.statusCode, 409);
   } finally {
     Appointment.find = find;
     Appointment.create = create;
+    Doctor.findOne = findOne;
   }
 });
 
@@ -207,6 +225,34 @@ test('invoice line amounts include quantity and totals cannot go negative', asyn
     assert.equal(doc, undefined);
   } finally {
     Invoice.create = create;
+  }
+});
+
+test('patient notification lists include the linked patient id', async () => {
+  const find = Notification.find;
+  const countDocuments = Notification.countDocuments;
+  try {
+    let query;
+    Notification.find = (value) => {
+      query = value;
+      return { sort: () => ({ skip: () => ({ limit: async () => [] }) }) };
+    };
+    Notification.countDocuments = async () => 0;
+
+    const result = await callController(getNotifications, {
+      user: { id: 'u1', role: 'patient' },
+      patientScope: 'patient-1',
+      query: {},
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(query.$or, [
+      { recipientId: 'u1' },
+      { recipientId: 'patient-1' },
+    ]);
+  } finally {
+    Notification.find = find;
+    Notification.countDocuments = countDocuments;
   }
 });
 

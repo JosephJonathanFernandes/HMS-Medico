@@ -5,8 +5,14 @@ import { types, statuses } from "../validators/notificationValidator.js";
 
 // these roles can see every notification; everyone else only sees their own
 const staffRoles = ["admin", "doctor", "receptionist", "lab_technician"];
-const visibleTo = (user) =>
-  staffRoles.includes(user.role) ? {} : { recipientId: String(user.id) };
+const visibleTo = (user, patientScope) => {
+  if (staffRoles.includes(user.role)) return {};
+  const recipientIds = [String(user.id)];
+  if (patientScope) recipientIds.push(String(patientScope));
+  return recipientIds.length === 1
+    ? { recipientId: recipientIds[0] }
+    : { $or: recipientIds.map((recipientId) => ({ recipientId })) };
+};
 
 // integer query value within [min, max], or the fallback when missing/invalid
 const toInt = (value, fallback, min, max) => {
@@ -67,7 +73,7 @@ export const getNotifications = asyncHandler(async (req, res, next) => {
   const page = toInt(req.query.page, 1, 1, 1_000_000);
   const limit = toInt(req.query.limit, 20, 1, 100);
 
-  const query = { ...visibleTo(req.user) };
+  const query = { ...visibleTo(req.user, req.patientScope) };
   // only staff can look at someone else's notifications
   if (recipientId && staffRoles.includes(req.user.role))
     query.recipientId = String(recipientId);
@@ -94,7 +100,7 @@ export const getNotifications = asyncHandler(async (req, res, next) => {
 export const getNotification = asyncHandler(async (req, res, next) => {
   const notification = await Notification.findOne({
     _id: req.params.id,
-    ...visibleTo(req.user),
+    ...visibleTo(req.user, req.patientScope),
   });
   if (!notification) return next(new AppError("Notification not found", 404));
   res.json({ status: "success", data: { notification } });
@@ -103,7 +109,7 @@ export const getNotification = asyncHandler(async (req, res, next) => {
 // mark a notification as read
 export const markRead = asyncHandler(async (req, res, next) => {
   const notification = await Notification.findOneAndUpdate(
-    { _id: req.params.id, ...visibleTo(req.user) },
+    { _id: req.params.id, ...visibleTo(req.user, req.patientScope) },
     { isRead: true },
     { new: true },
   );

@@ -1,5 +1,6 @@
 import Appointment from '../models/Appointment.js';
-import { asyncHandler, AppError } from '../../../common/index.js';
+import { assertDoctorAvailable } from '../../../common/services/scheduleService.js';
+import { asyncHandler, AppError, canAccessPatient, pagination } from '../../../common/index.js';
 
 // helper - check if two time slots overlap (times like "10:00")
 const isOverlapping = (start1, end1, start2, end2) => {
@@ -10,14 +11,26 @@ const isOverlapping = (start1, end1, start2, end2) => {
 // times are validated HH:MM strings, so lexicographic comparison is chronological
 const hasValidRange = (startTime, endTime) => startTime < endTime;
 
+// Date-only values are stored as UTC midnight, so the day window must be UTC
+// too; local setHours would shift the window in non-UTC timezones.
+const dayRange = (date) => {
+  const start = new Date(date);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(date);
+  end.setUTCHours(23, 59, 59, 999);
+  return { start, end };
+};
+
 // mongo throws code 11000 when the unique index is violated (concurrent double-booking)
 const isDuplicateKeyError = (err) => err && err.code === 11000;
 
 // book a new appointment
 export const bookAppointment = asyncHandler(async (req, res, next) => {
   const { patientId, patientName, doctorId, doctorName, date, startTime, endTime, reason } = req.body;
+  // A patient account can only book for its own linked record.
+  const visitPatientId = req.patientScope || patientId;
 
-  if (!patientId || !doctorId || !date || !startTime || !endTime) {
+  if (!visitPatientId || !doctorId || !date || !startTime || !endTime) {
     return next(new AppError('patientId, doctorId, date, startTime and endTime are required', 400));
   }
 
@@ -25,11 +38,9 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
     return next(new AppError('endTime must be after startTime', 400));
   }
 
-  // find all appointments for this doctor on the same day (not cancelled)
-  const dayStart = new Date(date);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(date);
-  dayEnd.setHours(23, 59, 59, 999);
+  await assertDoctorAvailable(doctorId, date, startTime, endTime);
+
+  const { start: dayStart, end: dayEnd } = dayRange(date);
 
   const sameDay = await Appointment.find({
     doctorId,
@@ -51,7 +62,7 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
   let appointment;
   try {
     appointment = await Appointment.create({
-      patientId,
+      patientId: visitPatientId,
       patientName,
       doctorId,
       doctorName,
@@ -77,26 +88,24 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
 
 // get appointments (filter by patient, doctor, status, date)
 export const getAppointments = asyncHandler(async (req, res) => {
-  const { patientId, doctorId, status, date, page = 1, limit = 10 } = req.query;
+  const { patientId, doctorId, status, date } = req.query;
+  const { page, limit, skip } = pagination(req.query);
 
   const query = {};
-  if (patientId) query.patientId = patientId;
+  if (req.patientScope) query.patientId = req.patientScope;
+  else if (patientId) query.patientId = patientId;
   if (doctorId) query.doctorId = doctorId;
   if (status) query.status = status;
 
   if (date) {
-    const dayStart = new Date(date);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = new Date(date);
-    dayEnd.setHours(23, 59, 59, 999);
-    query.date = { $gte: dayStart, $lte: dayEnd };
+    const { start, end } = dayRange(date);
+    query.date = { $gte: start, $lte: end };
   }
 
-  const skip = (page - 1) * limit;
   const appointments = await Appointment.find(query)
     .sort({ date: 1, startTime: 1 })
     .skip(skip)
-    .limit(Number(limit));
+    .limit(limit);
 
   const total = await Appointment.countDocuments(query);
 
@@ -104,7 +113,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
     status: 'success',
     results: appointments.length,
     total,
-    page: Number(page),
+    page,
     data: { appointments }
   });
 });
@@ -112,7 +121,9 @@ export const getAppointments = asyncHandler(async (req, res) => {
 // get single appointment
 export const getAppointment = asyncHandler(async (req, res, next) => {
   const appointment = await Appointment.findById(req.params.id);
-  if (!appointment) return next(new AppError('Appointment not found', 404));
+  if (!appointment || !canAccessPatient(req, appointment.patientId)) {
+    return next(new AppError('Appointment not found', 404));
+  }
 
   res.json({ status: 'success', data: { appointment } });
 });
@@ -129,17 +140,18 @@ export const rescheduleAppointment = asyncHandler(async (req, res, next) => {
   }
 
   const appointment = await Appointment.findById(req.params.id);
-  if (!appointment) return next(new AppError('Appointment not found', 404));
+  if (!appointment || !canAccessPatient(req, appointment.patientId)) {
+    return next(new AppError('Appointment not found', 404));
+  }
 
   if (appointment.status !== 'scheduled') {
     return next(new AppError('Only scheduled appointments can be rescheduled', 400));
   }
 
+  await assertDoctorAvailable(appointment.doctorId, date, startTime, endTime);
+
   // check conflict for the new slot (ignore this same appointment)
-  const dayStart = new Date(date);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(date);
-  dayEnd.setHours(23, 59, 59, 999);
+  const { start: dayStart, end: dayEnd } = dayRange(date);
 
   const sameDay = await Appointment.find({
     _id: { $ne: appointment._id },
@@ -180,10 +192,12 @@ export const rescheduleAppointment = asyncHandler(async (req, res, next) => {
 // cancel appointment
 export const cancelAppointment = asyncHandler(async (req, res, next) => {
   const appointment = await Appointment.findById(req.params.id);
-  if (!appointment) return next(new AppError('Appointment not found', 404));
+  if (!appointment || !canAccessPatient(req, appointment.patientId)) {
+    return next(new AppError('Appointment not found', 404));
+  }
 
-  if (appointment.status === 'cancelled') {
-    return next(new AppError('Appointment is already cancelled', 400));
+  if (appointment.status !== 'scheduled') {
+    return next(new AppError('Only scheduled appointments can be cancelled', 400));
   }
 
   appointment.status = 'cancelled';
@@ -202,6 +216,10 @@ export const updateStatus = asyncHandler(async (req, res, next) => {
 
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) return next(new AppError('Appointment not found', 404));
+
+  if (appointment.status === 'cancelled') {
+    return next(new AppError('Cancelled appointments cannot be updated', 400));
+  }
 
   appointment.status = status;
   if (notes !== undefined) appointment.notes = notes;

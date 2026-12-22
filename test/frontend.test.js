@@ -175,6 +175,14 @@ test("API-provided markup is escaped in records", () => {
   );
 });
 
+test("CSV cells escape separators and quotes", () => {
+  const { evaluate } = frontend();
+  assert.equal(evaluate("csvCell('plain')"), "plain");
+  assert.equal(evaluate("csvCell('a,b')"), '"a,b"');
+  assert.equal(evaluate(`csvCell('a"b')`), '"a""b"');
+  assert.equal(evaluate("csvCell(null)"), "");
+});
+
 test("lab bootstrap opens the full administrator workspace without a login token", async () => {
   const { root, evaluate } = frontend();
   evaluate(
@@ -259,17 +267,17 @@ for (const [view, [service, validator, schemaName]] of Object.entries(
   });
 }
 
-test("service status lists all nine modules, requires login and excludes the unimplemented admin module", async () => {
+test("service status lists all ten modules and requires login", async () => {
   const token = jwt.sign({ id: "student", role: "admin" }, secret);
   const response = await fetch(origin + "/api/services", {
     headers: { Authorization: `Bearer ${token}` },
   });
   assert.equal(response.status, 200);
   const { data } = await response.json();
-  assert.equal(data.services.length, 9);
+  assert.equal(data.services.length, 10);
   assert.equal(
     data.services.some((service) => service.id === "admin"),
-    false,
+    true,
   );
   // No database is connected in this test run, so modules must not report as healthy.
   assert.ok(data.services.every((service) => service.status === "offline"));

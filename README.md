@@ -69,7 +69,7 @@ Copy `.env.example` to `.env` in the repository root.
 | `MONGODB_URI` | MongoDB connection string (local, or Atlas). Include a database name, e.g. `.../hms?...` |
 | `JWT_SECRET`  | Secret for signing/verifying JWTs                                        |
 | `LAB_MODE`    | `true` skips login and gives everyone administrator access (see below)   |
-| `SEED_DEMO`   | `true` loads the demo data on startup if the database is empty           |
+| `SEED_DEMO`   | `true` inserts any missing demo data on startup (idempotent)             |
 
 > Never commit real secrets. `.env` files are gitignored.
 
@@ -131,10 +131,11 @@ The frontend calls `/api` on the same origin. Ordinary signed-in sessions are
 kept in browser session storage and can refresh using the auth module. Hash
 navigation allows reloading any workspace view without additional server routes.
 
-The sidebar's **Service status** page lists all nine modules and shows them as
-online when the database is connected. Admin/analytics remains unimplemented.
-The frontend tests compare the available workflows with all 51 routes across the
-eight business modules.
+The sidebar's **Service status** page lists all ten modules and shows them as
+online when the database is connected. The administration module provides
+hospital analytics and an audit log of API mutations. The frontend tests
+compare the available workflows with all 51 routes across the eight business
+modules.
 
 ### Demo data
 
@@ -299,6 +300,15 @@ All requests go to the app at `http://localhost:3000`. Protected routes require 
 >
 > The notifications module simulates sending by logging to the console. Swap in a real email/SMS provider (nodemailer, SendGrid, Twilio) in `src/modules/notifications/utils/sender.js`.
 
+### Administration (`/api/admin`)
+
+| Method | Endpoint      | Auth  | Description                                                        |
+| ------ | ------------- | ----- | ------------------------------------------------------------------ |
+| GET    | `/analytics`  | admin | Hospital totals, invoice revenue, and appointments by status       |
+| GET    | `/audit-logs` | admin | Recent API mutations; supports `page`, `limit`, `actorId`, `method`, `path` |
+
+> Every API mutation is written to the audit log after the response is sent. Request bodies are never stored.
+
 ### Example: register and log in
 
 ```bash
@@ -331,7 +341,7 @@ HMS-Medico/
    common/                Shared middleware, errors, helpers
    modules/
      auth/  patients/  doctors/  appointments/  emr/
-     lab/   pharmacy/  billing/  notifications/
+     lab/   pharmacy/  billing/  notifications/  admin/
        (each: routes/ controllers/ models/ validators/)
  test/                    Frontend and app tests
  .env.example             Environment variables

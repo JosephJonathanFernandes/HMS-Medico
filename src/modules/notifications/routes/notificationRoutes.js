@@ -3,6 +3,7 @@ import {
   verifyToken,
   authorize,
   validate,
+  patientScope,
   AppError,
 } from "../../../common/index.js";
 import { sendNotificationSchema } from "../validators/notificationValidator.js";
@@ -28,9 +29,9 @@ router.post(
   notificationController.sendNotification,
 );
 // staff see every notification; other users only see their own (see the controller)
-router.get("/", notificationController.getNotifications);
-router.get("/:id", notificationController.getNotification);
-router.put("/:id/read", notificationController.markRead);
+router.get("/", patientScope, notificationController.getNotifications);
+router.get("/:id", patientScope, notificationController.getNotification);
+router.put("/:id/read", patientScope, notificationController.markRead);
 router.put(
   "/:id/retry",
   authorize("admin", "receptionist"),

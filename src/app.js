@@ -18,6 +18,8 @@ import labRoutes from "./modules/lab/routes/labRoutes.js";
 import pharmacyRoutes from "./modules/pharmacy/routes/pharmacyRoutes.js";
 import billingRoutes from "./modules/billing/routes/billingRoutes.js";
 import notificationRoutes from "./modules/notifications/routes/notificationRoutes.js";
+import adminRoutes from "./modules/admin/routes/adminRoutes.js";
+import { auditMutations } from "./modules/admin/middleware/auditLog.js";
 
 const app = express();
 const labMode = process.env.LAB_MODE === "true";
@@ -107,6 +109,9 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+// Record API mutations in the audit trail (after auth has had a chance to run).
+app.use("/api", auditMutations);
+
 // Module status for the "Service status" page. A module is online when the database is connected.
 const modules = {
   auth: "Authentication",
@@ -118,6 +123,7 @@ const modules = {
   pharmacy: "Pharmacy",
   billing: "Billing",
   notification: "Notifications",
+  admin: "Administration",
 };
 app.get("/api/services", verifyToken, (req, res) => {
   const status = dbReady() ? "online" : "offline";
@@ -146,6 +152,7 @@ app.use("/api/lab", labRoutes);
 app.use("/api/pharmacy", pharmacyRoutes);
 app.use("/api/billing", billingRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin", adminRoutes);
 
 // 404
 app.use((req, res) => {

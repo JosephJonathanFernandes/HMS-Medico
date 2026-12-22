@@ -96,7 +96,7 @@ function renderAuth(mode = 'login') {
 }
 function shell() {
   const user = state.session?.user || { firstName: 'Visitor', role: 'Guest' };
-  $('#app').innerHTML = `<aside class="sidebar" id="sidebar">${brand()}<div class="nav-label">WORKSPACE</div><nav class="nav" aria-label="Main navigation">${[['overview', 'Overview'], ['patients', 'Patients'], ['doctors', 'Care team'], ['appointments', 'Appointments'], ['emr', 'Medical records'], ['lab', 'Laboratory'], ['pharmacy', 'Pharmacy'], ['billing', 'Billing'], ['notifications', 'Notifications'], ['services', 'Service status']].map(([key, title]) => `<a href="#${key}" data-nav="${key}">${icon(key)}<span>${title}</span></a>`).join('')}</nav><div class="side-footer"><strong>Care comes first.</strong>Everything else, in one place.</div></aside><main class="main"><header class="topbar"><button type="button" class="icon-button mobile-menu" data-action="menu" aria-label="Toggle navigation" aria-expanded="false">${icon('menu')}</button><div class="breadcrumb">Workspace<span>/</span><strong id="breadcrumb">Overview</strong></div><form id="quick-search" class="quick-search">${icon('search')}<input type="search" name="search" aria-label="Find a patient" placeholder="Find a patient…"><span aria-hidden="true">Search</span></form><div class="top-right"><span class="date-label">${new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' })}</span>${state.session && !state.session.labMode ? `<button type="button" class="icon-button" data-action="account" aria-label="Account settings">${icon('doctors')}</button>` : ''}<div class="user"><span class="avatar">${esc((user.firstName?.[0] || '') + (user.lastName?.[0] || ''))}</span><div><div class="user-name">${esc(fullName(user))}</div><div class="user-role">${esc(user.role?.replaceAll('_', ' '))}</div></div></div>${state.session?.labMode ? '<span class="badge">Student lab</span>' : state.session ? `<button type="button" class="icon-button" data-action="logout" aria-label="Sign out">${icon('logout')}</button>` : actionButton('auth-login', 'Sign in')}</div></header><div class="content" id="content" aria-live="polite"></div></main>`;
+  $('#app').innerHTML = `<aside class="sidebar" id="sidebar">${brand()}<div class="nav-label">WORKSPACE</div><nav class="nav" aria-label="Main navigation">${[['overview', 'Overview'], ['patients', 'Patients'], ['doctors', 'Care team'], ['appointments', 'Appointments'], ['emr', 'Medical records'], ['lab', 'Laboratory'], ['pharmacy', 'Pharmacy'], ['billing', 'Billing'], ['notifications', 'Notifications'], ['admin', 'Administration'], ['services', 'Service status']].map(([key, title]) => `<a href="#${key}" data-nav="${key}">${icon(key)}<span>${title}</span></a>`).join('')}</nav><div class="side-footer"><strong>Care comes first.</strong>Everything else, in one place.</div></aside><main class="main"><header class="topbar"><button type="button" class="icon-button mobile-menu" data-action="menu" aria-label="Toggle navigation" aria-expanded="false">${icon('menu')}</button><div class="breadcrumb">Workspace<span>/</span><strong id="breadcrumb">Overview</strong></div><form id="quick-search" class="quick-search">${icon('search')}<input type="search" name="search" aria-label="Find a patient" placeholder="Find a patient…"><span aria-hidden="true">Search</span></form><div class="top-right"><span class="date-label">${new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' })}</span>${state.session && !state.session.labMode ? `<button type="button" class="icon-button" data-action="account" aria-label="Account settings">${icon('doctors')}</button>` : ''}<div class="user"><span class="avatar">${esc((user.firstName?.[0] || '') + (user.lastName?.[0] || ''))}</span><div><div class="user-name">${esc(fullName(user))}</div><div class="user-role">${esc(user.role?.replaceAll('_', ' '))}</div></div></div>${state.session?.labMode ? '<span class="badge">Student lab</span>' : state.session ? `<button type="button" class="icon-button" data-action="logout" aria-label="Sign out">${icon('logout')}</button>` : actionButton('auth-login', 'Sign in')}</div></header><div class="content" id="content" aria-live="polite"></div></main>`;
 }
 function heading(title, subtitle, controls = '') { return `<div class="page-heading"><div><div class="eyebrow">Hospital workspace</div><h1>${esc(title)}</h1><p class="subtitle">${esc(subtitle)}</p></div>${controls}</div>`; }
 const footer = () => '<footer class="page-footer"><span>HMS Medico · A connected care workspace</span><span>Patient care, thoughtfully organized.</span></footer>';
@@ -104,17 +104,24 @@ function route() {
   if (!$('#content')) shell();
   const [viewName, query = ''] = location.hash.slice(1).split('?');
   const next = viewName || 'overview';
-  state.view = next === 'overview' || next === 'services' || configs[next] ? next : 'overview';
+  state.view = next === 'overview' || next === 'services' || next === 'admin' || configs[next] ? next : 'overview';
   const allowedFilters = new Set(configs[state.view]?.filters.map(f => f.name) || []);
   state.page = 1; state.filters = Object.fromEntries([...new URLSearchParams(query)].filter(([key]) => allowedFilters.has(key))); state.rows = [];
   const activeNav = ['tests'].includes(state.view) ? 'lab' : state.view === 'dispenses' ? 'pharmacy' : state.view;
   document.querySelectorAll('[data-nav]').forEach(link => { link.classList.toggle('active', link.dataset.nav === activeNav); link.dataset.nav === activeNav ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'); });
-  const viewTitle = state.view === 'services' ? 'Service status' : configs[state.view]?.title || 'Overview';
+  const viewTitle = state.view === 'services' ? 'Service status' : state.view === 'admin' ? 'Administration' : configs[state.view]?.title || 'Overview';
   $('#breadcrumb').textContent = viewTitle;
   document.title = `${viewTitle} · Medico`;
   $('#sidebar').classList.remove('open');
   $('.mobile-menu').setAttribute('aria-expanded', 'false');
   if (state.view === 'services') return renderServiceStatus();
+  if (state.view === 'admin') {
+    if (!state.session) {
+      $('#content').innerHTML = `${heading('Administration', 'Hospital operations and audit trail.')}<section class="panel"><div class="empty"><strong>Your care workspace is ready</strong><p>Sign in to view hospital analytics and the audit log.</p>${actionButton('auth-login', 'Sign in')}</div></section>${footer()}`;
+      return;
+    }
+    return renderAdmin();
+  }
   if (!state.session && state.view !== 'overview') {
     $('#content').innerHTML = `${heading(configs[state.view].title, configs[state.view].subtitle)}<section class="panel"><div class="empty"><strong>Your care workspace is ready</strong><p>Sign in to view and manage ${esc(configs[state.view].title.toLowerCase())}.</p>${actionButton('auth-login', 'Sign in')}</div></section>${footer()}`;
     return;
@@ -141,7 +148,7 @@ async function renderDashboard() {
 }
 async function renderServiceStatus() {
   const sequence = ++state.sequence;
-  $('#content').innerHTML = `${heading('Service status', 'Live HTTP availability of every implemented backend service.', actionButton('refresh', 'Check again', '', 'secondary'))}<section class="panel"><div id="service-status" class="skeleton">Checking all nine services…</div></section><aside class="note"><strong>Availability and coverage</strong><p>Patients, care team, appointments, medical records, laboratory, pharmacy, billing and notifications have workspace pages. Authentication is bypassed automatically in student lab mode. Admin / analytics is planned in the backend and has no implemented service.</p><p>If services are offline, check their startup logs and MongoDB connection settings. An online health endpoint confirms HTTP availability; it does not verify every database operation.</p></aside>${footer()}`;
+  $('#content').innerHTML = `${heading('Service status', 'Live HTTP availability of every implemented backend service.', actionButton('refresh', 'Check again', '', 'secondary'))}<section class="panel"><div id="service-status" class="skeleton">Checking all ten services…</div></section><aside class="note"><strong>Availability and coverage</strong><p>Patients, care team, appointments, medical records, laboratory, pharmacy, billing, notifications and administration have workspace pages. Authentication is bypassed automatically in student lab mode.</p><p>If services are offline, check their startup logs and MongoDB connection settings. An online health endpoint confirms HTTP availability; it does not verify every database operation.</p></aside>${footer()}`;
   try {
     const { data } = await api('/services');
     if (sequence !== state.sequence || !$('#service-status')) return;
@@ -151,8 +158,48 @@ async function renderServiceStatus() {
     if (sequence === state.sequence && $('#service-status')) { $('#service-status').className = 'empty'; $('#service-status').innerHTML = `<div class="error" role="alert">${esc(error.message)}</div>`; }
   }
 }
+async function renderAdmin() {
+  const sequence = ++state.sequence;
+  if (!can(['admin'])) {
+    $('#content').innerHTML = `${heading('Administration', 'Hospital operations and audit trail.')}<section class="panel"><div class="empty"><strong>Administrator access required</strong><p>Sign in with an administrator account to view analytics and the audit log.</p></div></section>${footer()}`;
+    return;
+  }
+  $('#content').innerHTML = `${heading('Administration', 'Hospital operations and audit trail.', actionButton('refresh', 'Refresh', '', 'secondary'))}<div id="analytics-panel" class="skeleton">Loading analytics…</div><section class="panel"><div class="panel-head"><div><h2>Audit log</h2><p>Most recent API mutations</p></div></div><div id="audit-body" class="skeleton">Loading audit log…</div></section>${footer()}`;
+
+  try {
+    const { data } = await api('/admin/analytics');
+    if (sequence !== state.sequence || !$('#analytics-panel')) return;
+    const counts = [
+      ['patients', 'Patients', 'patients'],
+      ['staff', 'Care team', 'doctors'],
+      ['appointments', 'Appointments', 'appointments'],
+      ['records', 'Medical records', 'emr'],
+      ['labOrders', 'Lab orders', 'lab'],
+      ['drugs', 'Medications', 'pharmacy'],
+      ['dispenses', 'Dispenses', 'pharmacy'],
+      ['invoices', 'Invoices', 'billing'],
+      ['notifications', 'Notifications', 'notifications'],
+      ['lowStock', 'Low stock', 'pharmacy']
+    ];
+    $('#analytics-panel').className = '';
+    $('#analytics-panel').innerHTML = `<section class="stats" aria-label="Hospital totals">${counts.map(([key, label, iconName]) => `<article class="stat"><div class="stat-label">${label}<span class="stat-icon">${icon(iconName)}</span></div><div class="stat-value">${esc(data.counts[key] ?? 0)}</div></article>`).join('')}</section><section class="panel"><div class="panel-head"><div><h2>Revenue</h2><p>Across all invoices</p></div></div><div class="dialog-body"><div class="stats"><article class="stat"><div class="stat-label">Billed</div><div class="stat-value">${amount(data.revenue.billed)}</div></article><article class="stat"><div class="stat-label">Collected</div><div class="stat-value">${amount(data.revenue.paid)}</div></article><article class="stat"><div class="stat-label">Outstanding</div><div class="stat-value">${amount(data.revenue.balance)}</div></article></div></div></section>`;
+  } catch (error) {
+    if (sequence === state.sequence && $('#analytics-panel')) $('#analytics-panel').innerHTML = `<div class="error" role="alert">${esc(error.message)}</div>`;
+  }
+
+  try {
+    const { data } = await api('/admin/audit-logs?limit=25');
+    if (sequence !== state.sequence || !$('#audit-body')) return;
+    const logs = data.logs || [];
+    $('#audit-body').className = '';
+    $('#audit-body').innerHTML = logs.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Method</th><th>Path</th><th>Status</th></tr></thead><tbody>${logs.map(log => `<tr><td>${esc(new Date(log.createdAt).toLocaleString())}</td><td>${esc(log.actorRole || 'unknown')}<small class="cell-secondary">${esc(shortId(log.actorId))}</small></td><td>${esc(log.method)}</td><td>${esc(log.path)}</td><td>${esc(String(log.statusCode ?? '—'))}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><strong>No audit entries yet</strong><p>Mutations will appear here as staff use the workspace.</p></div>`;
+  } catch (error) {
+    if (sequence === state.sequence && $('#audit-body')) $('#audit-body').innerHTML = `<div class="empty"><div class="error" role="alert">${esc(error.message)}</div></div>`;
+  }
+}
 function refreshView() {
   if (state.view === 'services') return renderServiceStatus();
+  if (state.view === 'admin') return renderAdmin();
   return state.view === 'overview' ? renderDashboard() : renderList();
 }
 function toolbarExtras() {
@@ -165,7 +212,7 @@ function toolbarExtras() {
 async function renderList() {
   const sequence = ++state.sequence;
   const config = configs[state.view];
-  $('#content').innerHTML = `${heading(config.title, config.subtitle, can(config.roles) ? `<button class="button" type="button" data-action="create">${icon('plus')}${config.create}</button>` : '')}<section class="panel"><form id="filters" class="toolbar">${config.filters.map(f => `<label>${esc(f.label)}${input(f, state.filters[f.name] ?? '', 'filter-')}</label>`).join('')}<button type="submit" class="button secondary">Apply filters</button>${actionButton('clear-filters', 'Clear', '', 'secondary')}${toolbarExtras()}</form><div id="list-body" class="skeleton">Loading ${esc(config.title.toLowerCase())}…</div></section>${footer()}`;
+  $('#content').innerHTML = `${heading(config.title, config.subtitle, can(config.roles) ? `<button class="button" type="button" data-action="create">${icon('plus')}${config.create}</button>` : '')}<section class="panel"><form id="filters" class="toolbar">${config.filters.map(f => `<label>${esc(f.label)}${input(f, state.filters[f.name] ?? '', 'filter-')}</label>`).join('')}<button type="submit" class="button secondary">Apply filters</button>${actionButton('clear-filters', 'Clear', '', 'secondary')}${actionButton('export-csv', 'Export CSV', '', 'secondary')}${toolbarExtras()}</form><div id="list-body" class="skeleton">Loading ${esc(config.title.toLowerCase())}…</div></section>${footer()}`;
   hydrateRecordPickers($('#filters'));
   try {
     const params = new URLSearchParams(Object.entries(state.filters).filter(([key, value]) => value && !['history', 'lowStock'].includes(key)));
@@ -232,6 +279,27 @@ function serialize(fields, parent) {
     }
   }
   return body;
+}
+function csvCell(value) {
+  let text = value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  if (/[",\n\r]/.test(text)) text = `"${text.replaceAll('"', '""')}"`;
+  return text;
+}
+function downloadCsv() {
+  const rows = state.rows || [];
+  if (!rows.length) return toast('There is nothing to export yet.');
+  const keys = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => key !== '__v');
+  const csv = [keys.map(csvCell).join(','), ...rows.map(row => keys.map(key => csvCell(row[key])).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${state.view}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  toast('CSV exported.');
 }
 function detailValue(value) {
   if (value === null || value === undefined || value === '') return '—';
@@ -328,6 +396,7 @@ document.addEventListener('click', async event => {
   if (action === 'menu') { const open = $('#sidebar').classList.toggle('open'); target.setAttribute('aria-expanded', String(open)); return; }
   if (action === 'refresh') return refreshView();
   if (action === 'clear-filters') { state.page = 1; state.filters = {}; return renderList(); }
+  if (action === 'export-csv') return downloadCsv();
   if (action === 'previous' || action === 'next') { state.page += action === 'next' ? 1 : -1; return renderList(); }
   if (action === 'create') { const config = configs[state.view]; return formDialog(config.create, config.fields, config.endpoint); }
   if (action === 'view') return viewRecord(Number(target.dataset.index));

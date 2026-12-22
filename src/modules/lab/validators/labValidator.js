@@ -9,6 +9,11 @@ export const createTestSchema = Joi.object({
   isActive: Joi.boolean().optional()
 });
 
+export const updateTestSchema = createTestSchema.fork(
+  ['name'],
+  (field) => field.optional()
+);
+
 export const createOrderSchema = Joi.object({
   patientId: Joi.string().required(),
   patientName: Joi.string().optional(),

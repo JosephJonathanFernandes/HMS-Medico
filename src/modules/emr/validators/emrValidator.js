@@ -22,6 +22,11 @@ export const createRecordSchema = Joi.object({
   followUpDate: Joi.date().optional()
 });
 
+export const updateRecordSchema = createRecordSchema.fork(
+  ['patientId', 'doctorId'],
+  (field) => field.optional()
+);
+
 export const prescriptionSchema = Joi.object({
   medicine: Joi.string().required(),
   dosage: Joi.string().allow('').optional(),
