@@ -3,8 +3,12 @@ import { asyncHandler, AppError } from '../../../common/index.js';
 
 // helper - check if two time slots overlap (times like "10:00")
 const isOverlapping = (start1, end1, start2, end2) => {
-  return start1 <= end2 && start2 <= end1;
+  // Back-to-back slots (end === next start) do not overlap.
+  return start1 < end2 && start2 < end1;
 };
+
+// times are validated HH:MM strings, so lexicographic comparison is chronological
+const hasValidRange = (startTime, endTime) => startTime < endTime;
 
 // mongo throws code 11000 when the unique index is violated (concurrent double-booking)
 const isDuplicateKeyError = (err) => err && err.code === 11000;
@@ -15,6 +19,10 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
 
   if (!patientId || !doctorId || !date || !startTime || !endTime) {
     return next(new AppError('patientId, doctorId, date, startTime and endTime are required', 400));
+  }
+
+  if (!hasValidRange(startTime, endTime)) {
+    return next(new AppError('endTime must be after startTime', 400));
   }
 
   // find all appointments for this doctor on the same day (not cancelled)
@@ -114,6 +122,10 @@ export const rescheduleAppointment = asyncHandler(async (req, res, next) => {
   const { date, startTime, endTime } = req.body;
   if (!date || !startTime || !endTime) {
     return next(new AppError('date, startTime and endTime are required', 400));
+  }
+
+  if (!hasValidRange(startTime, endTime)) {
+    return next(new AppError('endTime must be after startTime', 400));
   }
 
   const appointment = await Appointment.findById(req.params.id);

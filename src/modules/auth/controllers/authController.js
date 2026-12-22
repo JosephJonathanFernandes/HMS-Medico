@@ -113,6 +113,7 @@ export const getProfile = asyncHandler(async (req, res, next) => {
 export const changePassword = asyncHandler(async (req, res, next) => {
   const { currentPassword, newPassword } = req.body;
   const user = await User.findById(req.user.id).select('+password');
+  if (!user) return next(new AppError('User not found', 404));
 
   if (!(await user.comparePassword(currentPassword))) {
     return next(new AppError('Current password is wrong', 401));

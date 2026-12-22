@@ -6,7 +6,7 @@ const buildItems = (items) => {
   let subtotal = 0;
   const built = items.map(item => {
     const quantity = item.quantity || 1;
-    const amount = item.unitPrice;
+    const amount = item.unitPrice * quantity;
     subtotal += amount;
     return {
       description: item.description,
@@ -45,6 +45,10 @@ export const createInvoice = asyncHandler(async (req, res, next) => {
 
   const { built, subtotal } = buildItems(items);
   const totalAmount = subtotal + tax - discount;
+
+  if (totalAmount < 0) {
+    return next(new AppError('Discount cannot exceed the subtotal plus tax', 400));
+  }
 
   const invoice = await Invoice.create({
     patientId,

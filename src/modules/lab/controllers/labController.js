@@ -126,6 +126,7 @@ export const enterResult = asyncHandler(async (req, res, next) => {
   order.result = result;
   order.resultNotes = resultNotes;
   order.resultDate = new Date();
+  order.status = 'completed';
   await order.save();
 
   res.json({ status: 'success', message: 'Result entered', data: { order } });
