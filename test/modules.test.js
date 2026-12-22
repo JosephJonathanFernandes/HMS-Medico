@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import Appointment from '../src/modules/appointments/models/Appointment.js';
+import Invoice from '../src/modules/billing/models/Invoice.js';
+import Doctor from '../src/modules/doctors/models/Doctor.js';
+import MedicalRecord from '../src/modules/emr/models/MedicalRecord.js';
+import LabOrder from '../src/modules/lab/models/LabOrder.js';
+import Patient from '../src/modules/patients/models/Patient.js';
+import { addStockSchema } from '../src/modules/pharmacy/validators/pharmacyValidator.js';
+import validate from '../src/common/middleware/validate.js';
+import { bookAppointment } from '../src/modules/appointments/controllers/appointmentController.js';
+import { createInvoice } from '../src/modules/billing/controllers/billingController.js';
+import { getDoctors } from '../src/modules/doctors/controllers/doctorController.js';
+import { addPrescription } from '../src/modules/emr/controllers/emrController.js';
+import { enterResult } from '../src/modules/lab/controllers/labController.js';
+import { getPatients } from '../src/modules/patients/controllers/patientController.js';
+
+// Run a controller without a database: resolve with the JSON body on success,
+// or with the error passed to next().
+const callController = (handler, req = {}) =>
+  new Promise((resolve) => {
+    const res = {
+      status() {
+        return this;
+      },
+      json: (value) => resolve({ ok: true, value }),
+    };
+    handler(req, res, (error) => resolve({ ok: false, error }));
+  });
+
+test('patient list paginates by limit and searches case-insensitively', async () => {
+  const find = Patient.find;
+  const countDocuments = Patient.countDocuments;
+  try {
+    let query;
+    let skip;
+    Patient.find = (value) => {
+      query = value;
+      return {
+        sort: () => ({
+          skip: (value) => {
+            skip = value;
+            return { limit: async () => [] };
+          },
+        }),
+      };
+    };
+    Patient.countDocuments = async () => 0;
+
+    const result = await callController(getPatients, {
+      query: { page: '2', limit: '10', search: 'ali' },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(skip, 10);
+    assert.equal(query.$or[0].firstName.$options, 'i');
+  } finally {
+    Patient.find = find;
+    Patient.countDocuments = countDocuments;
+  }
+});
+
+test('doctor list filters department on the department field', async () => {
+  const find = Doctor.find;
+  const countDocuments = Doctor.countDocuments;
+  try {
+    let query;
+    Doctor.find = (value) => {
+      query = value;
+      return { sort: () => ({ skip: () => ({ limit: async () => [] }) }) };
+    };
+    Doctor.countDocuments = async () => 0;
+
+    const result = await callController(getDoctors, {
+      query: { department: 'Cardiology' },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(query.department, 'Cardiology');
+    assert.equal(query.specialization, undefined);
+  } finally {
+    Doctor.find = find;
+    Doctor.countDocuments = countDocuments;
+  }
+});
+
+test('appointment slots allow back-to-back visits but reject overlaps', async () => {
+  const find = Appointment.find;
+  const create = Appointment.create;
+  try {
+    Appointment.find = async () => [
+      { startTime: '10:00', endTime: '10:30' },
+    ];
+    let created;
+    Appointment.create = async (doc) => {
+      created = doc;
+      return doc;
+    };
+    const base = { patientId: 'p1', doctorId: 'd1', date: '2026-12-22' };
+
+    let result = await callController(bookAppointment, {
+      user: { id: 'u1' },
+      body: { ...base, startTime: '10:30', endTime: '11:00' },
+    });
+    assert.equal(result.ok, true);
+    assert.ok(created);
+
+    created = undefined;
+    result = await callController(bookAppointment, {
+      user: { id: 'u1' },
+      body: { ...base, startTime: '10:15', endTime: '10:45' },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.statusCode, 409);
+    assert.equal(created, undefined);
+
+    result = await callController(bookAppointment, {
+      user: { id: 'u1' },
+      body: { ...base, startTime: '11:00', endTime: '10:00' },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.statusCode, 400);
+  } finally {
+    Appointment.find = find;
+    Appointment.create = create;
+  }
+});
+
+test('adding a prescription appends instead of replacing', async () => {
+  const findById = MedicalRecord.findById;
+  try {
+    const record = {
+      prescriptions: [{ medicine: 'Existing' }],
+      save: async () => {},
+    };
+    MedicalRecord.findById = async () => record;
+
+    const result = await callController(addPrescription, {
+      params: { id: 'r1' },
+      body: { medicine: 'New' },
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      record.prescriptions.map((item) => item.medicine),
+      ['Existing', 'New'],
+    );
+  } finally {
+    MedicalRecord.findById = findById;
+  }
+});
+
+test('entering a lab result completes the order', async () => {
+  const findById = LabOrder.findById;
+  try {
+    const order = { status: 'sample_collected', save: async () => {} };
+    LabOrder.findById = async () => order;
+
+    const result = await callController(enterResult, {
+      params: { id: 'o1' },
+      body: { result: 'Normal' },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(order.status, 'completed');
+    assert.equal(order.result, 'Normal');
+  } finally {
+    LabOrder.findById = findById;
+  }
+});
+
+test('invoice line amounts include quantity and totals cannot go negative', async () => {
+  const create = Invoice.create;
+  try {
+    let doc;
+    Invoice.create = async (value) => {
+      doc = value;
+      return value;
+    };
+
+    let result = await callController(createInvoice, {
+      user: { id: 'u1' },
+      body: {
+        patientId: 'p1',
+        items: [{ description: 'Consultation', unitPrice: 100, quantity: 3 }],
+        tax: 10,
+        discount: 5,
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(doc.items[0].amount, 300);
+    assert.equal(doc.subtotal, 300);
+    assert.equal(doc.totalAmount, 305);
+
+    doc = undefined;
+    result = await callController(createInvoice, {
+      user: { id: 'u1' },
+      body: {
+        patientId: 'p1',
+        items: [{ description: 'Consultation', unitPrice: 100 }],
+        discount: 500,
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.statusCode, 400);
+    assert.equal(doc, undefined);
+  } finally {
+    Invoice.create = create;
+  }
+});
+
+test('validation middleware stores Joi-converted values', () => {
+  const req = { body: { quantity: '5' } };
+  let error;
+  validate(addStockSchema)(req, {}, (value) => {
+    error = value;
+  });
+
+  assert.equal(error, undefined);
+  assert.equal(req.body.quantity, 5);
+
+  const invalid = { body: { quantity: 'many' } };
+  validate(addStockSchema)(invalid, {}, (value) => {
+    error = value;
+  });
+  assert.equal(error.statusCode, 400);
+});

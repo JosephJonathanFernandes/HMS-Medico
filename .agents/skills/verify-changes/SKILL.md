@@ -33,6 +33,7 @@ the test suite.
    a Windows-only path bug), correct the test and explain why.
 5. **For API changes, smoke-test the server** when a database is available:
    - Copy `.env.example` to `.env` and set `MONGODB_URI` and `JWT_SECRET`.
+     Set `LAB_MODE=false` when exercising real authentication.
    - Start MongoDB with `npm run db:start` (or use an Atlas URI).
    - Run `npm start`, open `http://localhost:3000`, and exercise the route
      (the README has curl examples).

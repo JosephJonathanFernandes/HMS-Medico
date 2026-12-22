@@ -5,7 +5,7 @@ agent: test-debugger
 
 Current changed files (including untracked):
 
-!`git status --porcelain`
+!`git diff HEAD --name-only && git ls-files --others --exclude-standard`
 
 $ARGUMENTS
 

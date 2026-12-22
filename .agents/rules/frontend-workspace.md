@@ -15,8 +15,9 @@ description: Buildless frontend conventions for the HMS-Medico browser workspace
 - Never interpolate API data into `innerHTML` without `esc()` (or a helper that
   escapes it). This includes names, notes, diagnoses, and error messages.
 - A list view is a `configs.<view>` entry with `title`, `subtitle`, `endpoint`,
-  `key`, `create`, `roles`, `filters`, `fields`, and `columns`. Row actions live
-  in `rowActions()` and must be handled in `openAction()`.
+  `key`, `create`, `roles`, `filters`, `fields`, and `columns` (plus optional
+  `noPaging` for catalogs). Row actions live in `rowActions()` and must be
+  handled in `openAction()`.
 - Every action's endpoint must exist in the corresponding backend router.
 - Async view/chart renders must check `state.sequence` or `chartSequence` before
   writing to the DOM so stale responses cannot overwrite newer state.

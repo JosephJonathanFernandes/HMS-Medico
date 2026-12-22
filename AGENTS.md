@@ -32,7 +32,7 @@ in `.github/workflows/ci.yml`: `npm install`, `node --check src/server.js`,
 ## Architecture
 
 ```text
-public/                 Browser app (index.html, app.js, workspace.js, styles.css)
+public/                 Browser app (index.html, app.js, workspace.js, styles.css, favicon.svg)
 scripts/                Local MongoDB + seed helpers
 src/app.js              Express app: middleware, API routes, static frontend
 src/server.js           Connects to MongoDB, then listens
@@ -72,8 +72,9 @@ The nine feature modules are `auth`, `patients`, `doctors`, `appointments`,
 
 - `LAB_MODE=true` injects an admin identity into every API request. Never use it
   with real patient data or expose it publicly.
-- `npm start` only boots a local DB when `.local/mongodb` or `MONGOD_BINARY`
-  exists; otherwise set `MONGODB_URI` (for example an Atlas URI).
+- `npm start` tries to start a project-local MongoDB for localhost URIs; it
+  needs an existing install (`.local/mongodb` or `MONGOD_BINARY`) unless MongoDB
+  is already running. For remote databases set `MONGODB_URI` (e.g. Atlas).
 - Use `npm test`, not `node --test test/*.test.js`; some shells do not expand
   globs (notably Windows PowerShell).
 - Tests must not need a live MongoDB: stub Mongoose statics or boot `src/app.js`
