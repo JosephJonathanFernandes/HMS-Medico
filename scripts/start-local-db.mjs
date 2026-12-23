@@ -30,9 +30,16 @@ try {
     .replace(/^[^@/]*@/, "")
     .split(/[/?]/)[0]
     .split(",")[0];
-  const [h, p] = first.split(":");
-  host = h || host;
-  port = Number(p) || port;
+  if (first.startsWith("[")) {
+    // IPv6 host, for example [::1]:27017
+    const close = first.indexOf("]");
+    host = first.slice(1, close) || host;
+    port = Number(first.slice(close + 1).replace(/^:/, "")) || port;
+  } else {
+    const separator = first.lastIndexOf(":");
+    host = (separator > 0 ? first.slice(0, separator) : first) || host;
+    port = (separator > 0 && Number(first.slice(separator + 1))) || port;
+  }
 } catch {
   // fall back to the defaults
 }
@@ -44,7 +51,7 @@ if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
 const root = fileURLToPath(new URL("../", import.meta.url));
 const binary = process.env.MONGOD_BINARY || `${root}.local/mongodb/bin/mongod`;
 const reachable = await new Promise((resolve) => {
-  const socket = net.createConnection({ host: "127.0.0.1", port });
+  const socket = net.createConnection({ host, port });
   socket.setTimeout(1000);
   socket.once("connect", () => {
     socket.destroy();

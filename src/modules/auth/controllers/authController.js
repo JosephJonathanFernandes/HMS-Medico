@@ -6,12 +6,12 @@ import { asyncHandler, AppError } from '../../../common/index.js';
 // helper to generate tokens
 const generateTokens = (user) => {
   const accessToken = jwt.sign(
-    { id: user._id, email: user.email, role: user.role },
+    { id: user._id, email: user.email, role: user.role, type: 'access' },
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
   const refreshToken = jwt.sign(
-    { id: user._id },
+    { id: user._id, type: 'refresh' },
     process.env.JWT_SECRET,
     { expiresIn: '30d' }
   );
@@ -80,6 +80,9 @@ export const refreshToken = asyncHandler(async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+    if (decoded.type === 'access') {
+      return next(new AppError('Invalid refresh token', 401));
+    }
     const user = await User.findById(decoded.id).select('+refreshToken');
 
     if (!user || !user.isActive || user.refreshToken !== refreshToken) {
@@ -136,8 +139,12 @@ export const forgotPassword = asyncHandler(async (req, res, next) => {
   user.passwordResetExpires = Date.now() + 10 * 60 * 1000; // 10 min
   await user.save({ validateBeforeSave: false });
 
-  // in production send this via email
-  res.json({ status: 'success', message: 'Reset token generated', resetToken });
+  // in production send this via email; never return the token over the API
+  res.json({
+    status: 'success',
+    message: 'Reset token generated',
+    ...(process.env.NODE_ENV !== 'production' && { resetToken })
+  });
 });
 
 // reset password with token

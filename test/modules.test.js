@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import jwt from 'jsonwebtoken';
 
 import Appointment from '../src/modules/appointments/models/Appointment.js';
 import Invoice from '../src/modules/billing/models/Invoice.js';
@@ -9,9 +10,10 @@ import LabOrder from '../src/modules/lab/models/LabOrder.js';
 import Notification from '../src/modules/notifications/models/Notification.js';
 import Patient from '../src/modules/patients/models/Patient.js';
 import { addStockSchema } from '../src/modules/pharmacy/validators/pharmacyValidator.js';
+import { verifyToken } from '../src/common/index.js';
 import validate from '../src/common/middleware/validate.js';
 import { bookAppointment } from '../src/modules/appointments/controllers/appointmentController.js';
-import { createInvoice } from '../src/modules/billing/controllers/billingController.js';
+import { createInvoice, recordPayment } from '../src/modules/billing/controllers/billingController.js';
 import { getDoctors } from '../src/modules/doctors/controllers/doctorController.js';
 import { addPrescription } from '../src/modules/emr/controllers/emrController.js';
 import { enterResult } from '../src/modules/lab/controllers/labController.js';
@@ -253,6 +255,60 @@ test('patient notification lists include the linked patient id', async () => {
   } finally {
     Notification.find = find;
     Notification.countDocuments = countDocuments;
+  }
+});
+
+test('refresh tokens cannot be used as access tokens', () => {
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'modules-test-secret';
+  try {
+    const refresh = jwt.sign({ id: 'u1', type: 'refresh' }, process.env.JWT_SECRET);
+    let error;
+    verifyToken({ headers: { authorization: `Bearer ${refresh}` } }, {}, (value) => {
+      error = value;
+    });
+    assert.equal(error.statusCode, 401);
+
+    const access = jwt.sign(
+      { id: 'u1', role: 'admin', type: 'access' },
+      process.env.JWT_SECRET
+    );
+    let passed = false;
+    verifyToken({ headers: { authorization: `Bearer ${access}` } }, {}, () => {
+      passed = true;
+    });
+    assert.equal(passed, true);
+  } finally {
+    if (previous === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previous;
+  }
+});
+
+test('a concurrent invoice payment is rejected instead of overpaid', async () => {
+  const findById = Invoice.findById;
+  try {
+    const invoice = {
+      status: 'unpaid',
+      balance: 100,
+      amountPaid: 0,
+      payments: [],
+      save: async () => {
+        const error = new Error('stale document');
+        error.name = 'VersionError';
+        throw error;
+      },
+    };
+    Invoice.findById = async () => invoice;
+
+    const result = await callController(recordPayment, {
+      params: { id: 'i1' },
+      body: { amount: 50, method: 'cash' },
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error.statusCode, 409);
+  } finally {
+    Invoice.findById = findById;
   }
 });
 

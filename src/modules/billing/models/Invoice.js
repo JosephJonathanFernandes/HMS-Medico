@@ -65,4 +65,7 @@ invoiceSchema.methods.toJSON = function () {
 invoiceSchema.index({ patientId: 1, createdAt: -1 });
 invoiceSchema.index({ status: 1, createdAt: -1 });
 
+// Reject stale writes (for example two payments racing on the same balance).
+invoiceSchema.set("optimisticConcurrency", true);
+
 export default mongoose.model("Invoice", invoiceSchema);

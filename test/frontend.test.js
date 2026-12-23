@@ -175,6 +175,14 @@ test("API-provided markup is escaped in records", () => {
   );
 });
 
+test("date-only timestamps are treated as calendar dates", () => {
+  const { evaluate } = frontend();
+  assert.equal(evaluate("isDateOnly('2026-12-22T00:00:00.000Z')"), true);
+  assert.equal(evaluate("isDateOnly('2026-12-22T10:00:00.000Z')"), false);
+  assert.equal(evaluate("calendarParts('2026-12-22T00:00:00.000Z').day"), 22);
+  assert.equal(evaluate("calendarParts('2026-12-22T00:00:00.000Z').month"), "Dec");
+});
+
 test("CSV cells escape separators and quotes", () => {
   const { evaluate } = frontend();
   assert.equal(evaluate("csvCell('plain')"), "plain");

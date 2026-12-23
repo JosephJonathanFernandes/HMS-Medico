@@ -51,7 +51,7 @@ app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
 // rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  limit: 100,
   message: { status: "error", message: "Too many requests, slow down" },
 });
 app.use(limiter);
@@ -105,7 +105,7 @@ app.use("/api", (req, res, next) => {
         message: "Lab access requires JWT_SECRET to be set.",
       });
   }
-  req.headers.authorization = `Bearer ${jwt.sign({ id: labUser._id, email: labUser.email, role: labUser.role }, process.env.JWT_SECRET, { expiresIn: "5m" })}`;
+  req.headers.authorization = `Bearer ${jwt.sign({ id: labUser._id, email: labUser.email, role: labUser.role, type: "access" }, process.env.JWT_SECRET, { expiresIn: "5m" })}`;
   next();
 });
 

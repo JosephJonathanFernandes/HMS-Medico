@@ -25,7 +25,12 @@ const required = (name, label, type = 'text', extra = {}) => field(name, label, 
 const patientRef = required('patientId', 'Patient', 'text', { ref: 'patients' });
 const doctorRef = required('doctorId', 'Doctor', 'text', { ref: 'doctors' });
 const note = field('notes', 'Notes', 'textarea');
-const date = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const date = value => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', ...(isDateOnly(value) ? { timeZone: 'UTC' } : {}) });
+};
 const amount = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(value) || 0);
 const fullName = row => [row.firstName, row.lastName].filter(Boolean).join(' ') || row.name || 'Unnamed';
 const shortId = value => String(value || '—').slice(-8);

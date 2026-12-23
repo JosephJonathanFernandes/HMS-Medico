@@ -43,6 +43,7 @@ export const getAnalytics = asyncHandler(async (req, res) => {
     Notification.countDocuments(),
     Invoice.countDocuments(),
     Invoice.aggregate([
+      { $match: { status: { $ne: 'cancelled' } } },
       {
         $group: {
           _id: null,

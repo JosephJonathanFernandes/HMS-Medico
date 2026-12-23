@@ -1,5 +1,31 @@
 'use strict';
 
+// A timestamp exactly at UTC midnight is treated as a date-only value (for
+// example a visit date), so it is formatted in UTC rather than shifted by the
+// viewer's timezone.
+function isDateOnly(value) {
+  if (!value) return false;
+  const parsed = new Date(value);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.getUTCHours() === 0 &&
+    parsed.getUTCMinutes() === 0 &&
+    parsed.getUTCSeconds() === 0 &&
+    parsed.getUTCMilliseconds() === 0
+  );
+}
+function calendarParts(value) {
+  const parsed = new Date(value);
+  const utc = isDateOnly(value);
+  return {
+    day: utc ? parsed.getUTCDate() : parsed.getDate(),
+    month: parsed.toLocaleDateString(undefined, {
+      month: 'short',
+      ...(utc ? { timeZone: 'UTC' } : {})
+    })
+  };
+}
+
 const referenceLoads = new Map();
 const referenceNames = { patients: 'patients', doctors: 'care team', tests: 'lab tests', drugs: 'medications' };
 const patientSections = [['summary', 'Overview'], ['history', 'Visit history'], ['appointments', 'Appointments'], ['lab', 'Lab results'], ['dispenses', 'Medications'], ['billing', 'Billing']];
@@ -73,8 +99,9 @@ function navigateWorkspace(view, filters = {}) {
 function patientAge(value) {
   if (!value || Number.isNaN(new Date(value).getTime())) return 'Age not recorded';
   const birth = new Date(value), now = new Date();
-  let age = now.getFullYear() - birth.getFullYear();
-  if (now.getMonth() < birth.getMonth() || now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate()) age--;
+  // Dates of birth are calendar dates stored at UTC midnight.
+  let age = now.getFullYear() - birth.getUTCFullYear();
+  if (now.getMonth() < birth.getUTCMonth() || now.getMonth() === birth.getUTCMonth() && now.getDate() < birth.getUTCDate()) age--;
   return `${age} years`;
 }
 function infoPair(label, value) {
@@ -97,7 +124,7 @@ function encounterCard(record) {
 function patientTabContent(tab, rows) {
   if (!rows.length) return `<div class="chart-empty">${icon(tab === 'history' ? 'emr' : tab)}<h3>No ${esc(tab === 'history' ? 'visits' : tab === 'dispenses' ? 'dispensed medications' : tab === 'lab' ? 'lab orders' : tab === 'billing' ? 'invoices' : 'appointments')} yet</h3><p>Related records will appear here as this patient's care progresses.</p></div>`;
   if (tab === 'history') return `<div class="encounter-timeline">${rows.map(encounterCard).join('')}</div>`;
-  if (tab === 'appointments') return `<div class="chart-list">${rows.map(row => `<article class="chart-list-row"><span class="date-tile"><strong>${esc(new Date(row.date).getDate())}</strong><small>${esc(new Date(row.date).toLocaleDateString(undefined, { month: 'short' }))}</small></span><div class="chart-list-main"><h3>${esc(row.reason || 'Consultation')}</h3><p>${esc(row.doctorName || 'Care team')} · ${esc(row.startTime)}–${esc(row.endTime)}</p></div>${badge(row.status)}</article>`).join('')}</div>`;
+  if (tab === 'appointments') return `<div class="chart-list">${rows.map(row => `<article class="chart-list-row"><span class="date-tile"><strong>${esc(calendarParts(row.date).day)}</strong><small>${esc(calendarParts(row.date).month)}</small></span><div class="chart-list-main"><h3>${esc(row.reason || 'Consultation')}</h3><p>${esc(row.doctorName || 'Care team')} · ${esc(row.startTime)}–${esc(row.endTime)}</p></div>${badge(row.status)}</article>`).join('')}</div>`;
   if (tab === 'lab') return `<div class="chart-list">${rows.map(row => `<article class="chart-list-row"><span class="list-symbol">${icon('lab')}</span><div class="chart-list-main"><h3>${esc(row.testName)}</h3><p>${esc(date(row.createdAt))}${row.result ? ` · ${esc(row.result)}` : ' · Awaiting result'}</p>${row.resultNotes ? `<small>${esc(row.resultNotes)}</small>` : ''}</div>${badge(row.status)}</article>`).join('')}</div>`;
   if (tab === 'dispenses') return `<div class="chart-list">${rows.map(row => `<article class="chart-list-row"><span class="list-symbol">${icon('pharmacy')}</span><div class="chart-list-main"><h3>${esc(date(row.createdAt))}</h3>${(row.items || []).map(item => `<p>${esc(item.drugName || 'Medication')} <strong>× ${esc(item.quantity)}</strong></p>`).join('')}</div><strong>${amount(row.totalAmount)}</strong></article>`).join('')}</div>`;
   return `<div class="chart-list">${rows.map(row => `<article class="chart-list-row"><span class="list-symbol">${icon('billing')}</span><div class="chart-list-main"><h3>Invoice ${esc(shortId(row._id))}</h3><p>${esc(date(row.createdAt))} · ${esc(row.items?.length || 0)} line items</p></div><div class="chart-money"><strong>${amount(row.totalAmount)}</strong><small>Balance ${amount(row.balance)}</small></div>${badge(row.status)}</article>`).join('')}</div>`;
@@ -233,7 +260,11 @@ function closeWorkspaceDialog(discard = false) {
   if (form?.dataset.saving === 'true') return;
   if (!discard && form?.dataset.dirty === 'true') {
     const warning = form.querySelector('.unsaved-warning');
-    warning.hidden = false; warning.querySelector('button').focus(); return;
+    if (warning) {
+      warning.hidden = false;
+      warning.querySelector('button')?.focus();
+      return;
+    }
   }
   $('#dialog').close();
 }

@@ -13,6 +13,9 @@ export const verifyToken = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (decoded.type === 'refresh') {
+      return next(new AppError('Invalid token', 401));
+    }
     req.user = decoded;
     next();
   } catch (error) {

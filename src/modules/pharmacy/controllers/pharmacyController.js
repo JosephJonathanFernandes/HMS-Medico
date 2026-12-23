@@ -73,7 +73,7 @@ export const addStock = asyncHandler(async (req, res, next) => {
   });
 });
 
-// list drugs that are low on stock (at or below reorder level)
+// list drugs that are low on stock (below reorder level)
 export const getLowStock = asyncHandler(async (req, res) => {
   const drugs = await Drug.find({
     isActive: true,

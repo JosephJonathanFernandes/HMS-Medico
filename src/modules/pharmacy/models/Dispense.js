@@ -27,4 +27,6 @@ dispenseSchema.methods.toJSON = function() {
   return obj;
 };
 
+dispenseSchema.index({ patientId: 1, createdAt: -1 });
+
 export default mongoose.model('Dispense', dispenseSchema);

@@ -133,7 +133,14 @@ export const recordPayment = asyncHandler(async (req, res, next) => {
 
   invoice.payments.push({ amount, method, reference });
   recalcInvoice(invoice);
-  await invoice.save();
+  try {
+    await invoice.save();
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return next(new AppError('Invoice changed by another request. Please retry.', 409));
+    }
+    throw error;
+  }
 
   res.json({
     status: 'success',
