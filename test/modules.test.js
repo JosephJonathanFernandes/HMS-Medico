@@ -12,6 +12,8 @@ import Patient from '../src/modules/patients/models/Patient.js';
 import { addStockSchema } from '../src/modules/pharmacy/validators/pharmacyValidator.js';
 import { verifyToken } from '../src/common/index.js';
 import validate from '../src/common/middleware/validate.js';
+import { slotKeys, isOverlapping, hasValidRange } from '../src/modules/appointments/utils/slotUtils.js';
+import migrateAppointments from '../src/modules/appointments/utils/backfillSlotKeys.js';
 import { bookAppointment } from '../src/modules/appointments/controllers/appointmentController.js';
 import { createInvoice, recordPayment } from '../src/modules/billing/controllers/billingController.js';
 import { getDoctors } from '../src/modules/doctors/controllers/doctorController.js';
@@ -256,6 +258,54 @@ test('patient notification lists include the linked patient id', async () => {
     Notification.find = find;
     Notification.countDocuments = countDocuments;
   }
+});
+
+test('overlapping bookings share a deterministic slot key', () => {
+  const doctor = '5eed02000000000000000001';
+  const first = slotKeys(doctor, '2026-12-22T00:00:00.000Z', '10:00', '10:30');
+  const overlapping = slotKeys(doctor, '2026-12-22T00:00:00.000Z', '10:15', '10:45');
+  const backToBack = slotKeys(doctor, '2026-12-22T00:00:00.000Z', '10:30', '11:00');
+
+  assert.deepEqual(first, [`2026-12-22|${doctor}|10:00`]);
+  assert.ok(first.some((key) => overlapping.includes(key)));
+  assert.equal(first.some((key) => backToBack.includes(key)), false);
+  assert.equal(isOverlapping('10:00', '10:30', '10:30', '11:00'), false);
+  assert.equal(hasValidRange('11:00', '10:00'), false);
+});
+
+test('legacy appointment migration backfills slot keys', async () => {
+  const rows = [
+    {
+      doctorId: 'd1',
+      date: new Date('2026-12-22T00:00:00.000Z'),
+      startTime: '10:00',
+      endTime: '10:30',
+      slotKeys: undefined,
+      save: async () => {},
+    },
+    {
+      doctorId: 'd1',
+      date: new Date('2026-12-22T00:00:00.000Z'),
+      startTime: '10:00',
+      endTime: '10:30',
+      slotKeys: ['2026-12-22|d1|10:00'],
+      save: async () => {},
+    },
+  ];
+  let cursorIndex = 0;
+  const Stub = {
+    find: () => ({
+      cursor: () => ({
+        [Symbol.asyncIterator]: async function* () {
+          while (cursorIndex < rows.length) yield rows[cursorIndex++];
+        },
+      }),
+    }),
+  };
+
+  const updated = await migrateAppointments(Stub);
+  assert.equal(updated, 1);
+  assert.deepEqual(rows[0].slotKeys, ['2026-12-22|d1|10:00']);
 });
 
 test('refresh tokens cannot be used as access tokens', () => {

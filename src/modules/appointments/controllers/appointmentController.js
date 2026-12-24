@@ -1,28 +1,12 @@
 import Appointment from '../models/Appointment.js';
 import { assertDoctorAvailable } from '../../../common/services/scheduleService.js';
 import { asyncHandler, AppError, canAccessPatient, pagination } from '../../../common/index.js';
+import { isOverlapping, hasValidRange, dayRange, slotKeys } from '../utils/slotUtils.js';
 
-// helper - check if two time slots overlap (times like "10:00")
-const isOverlapping = (start1, end1, start2, end2) => {
-  // Back-to-back slots (end === next start) do not overlap.
-  return start1 < end2 && start2 < end1;
-};
-
-// times are validated HH:MM strings, so lexicographic comparison is chronological
-const hasValidRange = (startTime, endTime) => startTime < endTime;
-
-// Date-only values are stored as UTC midnight, so the day window must be UTC
-// too; local setHours would shift the window in non-UTC timezones.
-const dayRange = (date) => {
-  const start = new Date(date);
-  start.setUTCHours(0, 0, 0, 0);
-  const end = new Date(date);
-  end.setUTCHours(23, 59, 59, 999);
-  return { start, end };
-};
-
-// mongo throws code 11000 when the unique index is violated (concurrent double-booking)
+// mongo throws code 11000 when the unique slot-key index is violated
 const isDuplicateKeyError = (err) => err && err.code === 11000;
+const slotConflictError = () =>
+  new AppError('Doctor already has an appointment in this slot', 409);
 
 // book a new appointment
 export const bookAppointment = asyncHandler(async (req, res, next) => {
@@ -54,11 +38,11 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
   );
 
   if (conflict) {
-    return next(new AppError('Doctor already has an appointment in this slot', 409));
+    return next(slotConflictError());
   }
 
   // the app-level check above handles the common case, but two requests can race
-  // past it. the unique index is the real guard - catch its error and return 409.
+  // past it. the unique slotKeys index is the real guard - catch its error.
   let appointment;
   try {
     appointment = await Appointment.create({
@@ -70,11 +54,12 @@ export const bookAppointment = asyncHandler(async (req, res, next) => {
       startTime,
       endTime,
       reason,
+      slotKeys: slotKeys(doctorId, date, startTime, endTime),
       bookedBy: req.user.id
     });
   } catch (err) {
     if (isDuplicateKeyError(err)) {
-      return next(new AppError('Doctor already has an appointment in this slot', 409));
+      return next(slotConflictError());
     }
     throw err;
   }
@@ -139,7 +124,7 @@ export const rescheduleAppointment = asyncHandler(async (req, res, next) => {
     return next(new AppError('endTime must be after startTime', 400));
   }
 
-  const appointment = await Appointment.findById(req.params.id);
+  const appointment = await Appointment.findById(req.params.id).select('+slotKeys');
   if (!appointment || !canAccessPatient(req, appointment.patientId)) {
     return next(new AppError('Appointment not found', 404));
   }
@@ -165,19 +150,20 @@ export const rescheduleAppointment = asyncHandler(async (req, res, next) => {
   );
 
   if (conflict) {
-    return next(new AppError('Doctor already has an appointment in this slot', 409));
+    return next(slotConflictError());
   }
 
   appointment.date = date;
   appointment.startTime = startTime;
   appointment.endTime = endTime;
+  appointment.slotKeys = slotKeys(appointment.doctorId, date, startTime, endTime);
 
   // guard the new slot at the db level too (race-safe)
   try {
     await appointment.save();
   } catch (err) {
     if (isDuplicateKeyError(err)) {
-      return next(new AppError('Doctor already has an appointment in this slot', 409));
+      return next(slotConflictError());
     }
     throw err;
   }

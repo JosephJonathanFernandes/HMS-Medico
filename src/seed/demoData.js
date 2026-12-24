@@ -6,6 +6,7 @@
 import Patient from '../modules/patients/models/Patient.js';
 import Doctor from '../modules/doctors/models/Doctor.js';
 import Appointment from '../modules/appointments/models/Appointment.js';
+import { slotKeys } from '../modules/appointments/utils/slotUtils.js';
 import MedicalRecord from '../modules/emr/models/MedicalRecord.js';
 import LabTest from '../modules/lab/models/LabTest.js';
 import LabOrder from '../modules/lab/models/LabOrder.js';
@@ -109,7 +110,8 @@ const appointments = apptRows.map(([p, d, offset, startTime, endTime, reason, st
   reason,
   status,
   notes: status === 'completed' ? 'Visit completed. See medical record.' : undefined,
-  bookedBy: 'demo-seed'
+  bookedBy: 'demo-seed',
+  slotKeys: slotKeys(oid('doctor', d), day(offset), startTime, endTime)
 }));
 
 // ---------- medical records ----------
@@ -253,7 +255,7 @@ const followUps = [
   { n: 8, p: 6, d: 2, appt: 14, offset: -2, time: '12:00', end: '12:30', diagnosis: 'Thyroid review', symptoms: ['Tiredness'], vitals: { bloodPressure: '118/78', pulse: '72 bpm', weight: '64kg' }, medicine: 'Recorded maintenance medication', notes: 'Thyroid profile reviewed. Follow-up appointment requested.' }
 ];
 for (const visit of followUps) {
-  appointments.push({ _id: oid('appt', visit.appt), patientId: oid('patient', visit.p), patientName: patientName(visit.p), doctorId: oid('doctor', visit.d), doctorName: doctorName(visit.d), date: day(visit.offset), startTime: visit.time, endTime: visit.end, reason: visit.diagnosis, status: 'completed', bookedBy: 'demo-seed' });
+  appointments.push({ _id: oid('appt', visit.appt), patientId: oid('patient', visit.p), patientName: patientName(visit.p), doctorId: oid('doctor', visit.d), doctorName: doctorName(visit.d), date: day(visit.offset), startTime: visit.time, endTime: visit.end, reason: visit.diagnosis, status: 'completed', bookedBy: 'demo-seed', slotKeys: slotKeys(oid('doctor', visit.d), day(visit.offset), visit.time, visit.end) });
   records.push({ _id: oid('record', visit.n), patientId: oid('patient', visit.p), patientName: patientName(visit.p), doctorId: oid('doctor', visit.d), doctorName: doctorName(visit.d), appointmentId: oid('appt', visit.appt), visitDate: day(visit.offset), vitals: visit.vitals, symptoms: visit.symptoms, diagnosis: visit.diagnosis, prescriptions: [{ medicine: visit.medicine, notes: 'Follow-up medication reviewed' }], labOrders: [], notes: visit.notes, followUpDate: day(14) });
 }
 records.push({ _id: oid('record', 7), patientId: oid('patient', 1), patientName: patientName(1), doctorId: oid('doctor', 1), doctorName: doctorName(1), visitDate: day(-30), vitals: { bloodPressure: '148/94', pulse: '84 bpm', weight: '83kg' }, symptoms: ['Headache'], diagnosis: 'Initial blood pressure assessment', prescriptions: [], labOrders: [{ testName: 'Lipid Profile', status: 'ordered' }], notes: 'Initial consultation and family history documented.' });

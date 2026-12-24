@@ -22,6 +22,7 @@ npm run db:start            # start project-local MongoDB
 npm run seed                # add missing demo records
 npm run seed -- --remove    # remove only demo records
 npm run seed -- --reset --confirm=DATABASE_NAME
+npm run migrate:appointments  # backfill slot keys on legacy appointments
 node --check src/server.js   # CI syntax check
 ```
 
@@ -64,6 +65,9 @@ mounted under `/api/<module>` in `src/app.js`.
 - Cross-module references are string IDs (`patientId`, `doctorId`, ...), not
   Mongoose `populate` refs. Read-only cross-module lookups belong in
   `src/common/services/`.
+- Appointment overlap protection relies on deterministic 30-minute `slotKeys`
+  in `src/modules/appointments/utils/slotUtils.js` and a unique partial index;
+  overlapping bookings must share at least one key.
 - The frontend is buildless and hash-routed: load `workspace.js` before
   `app.js`, and `esc()` every API value before putting it in `innerHTML`.
 - Demo records use fixed IDs in `src/seed/demoData.js`; seeding is idempotent

@@ -24,7 +24,12 @@ const appointmentSchema = new mongoose.Schema({
   notes: { type: String }, // doctor notes after visit
 
   // who booked it
-  bookedBy: { type: String }
+  bookedBy: { type: String },
+
+  // deterministic 30-minute keys covered by [startTime, endTime).
+  // A unique partial index on this array makes overlapping bookings impossible
+  // even when two concurrent requests propose different start times.
+  slotKeys: { type: [String], select: false }
 }, { timestamps: true });
 
 appointmentSchema.methods.toJSON = function() {
@@ -36,7 +41,7 @@ appointmentSchema.methods.toJSON = function() {
 // prevent double-booking at the database level.
 // only enforced for scheduled appointments so a cancelled slot can be rebooked.
 appointmentSchema.index(
-  { doctorId: 1, date: 1, startTime: 1 },
+  { slotKeys: 1 },
   { unique: true, partialFilterExpression: { status: 'scheduled' } }
 );
 

@@ -228,6 +228,12 @@ All requests go to the app at `http://localhost:3000`. Protected routes require 
 
 ### Appointments (`/api/appointments`)
 
+Bookings are quantized to 30-minute slots (for example `10:00–10:30` or
+`10:15–10:45`). Overlapping appointments for the same doctor are rejected by
+the application and by a unique partial index on the slot keys, so concurrent
+requests cannot double-book. Existing appointments receive their slot keys
+automatically on connection, or manually with `npm run migrate:appointments`.
+
 | Method | Endpoint          | Auth                        | Description                      |
 | ------ | ----------------- | --------------------------- | -------------------------------- |
 | POST   | `/`               | Any logged-in               | Book (rejects overlapping slots) |

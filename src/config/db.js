@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import Appointment from '../modules/appointments/models/Appointment.js';
 import { seedDemoData } from '../seed/demoData.js';
 
 let pending = null;
@@ -13,6 +14,20 @@ export const connectDb = () => {
   pending ??= mongoose
     .connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 })
     .then(async (m) => {
+      // Ensure legacy appointment rows have slot keys before the unique index
+      // is built. Never fail startup on migration or seeding errors.
+      try {
+        const { migrateAppointments } = await import(
+          '../modules/appointments/utils/backfillSlotKeys.js'
+        );
+        const backfilled = await migrateAppointments(Appointment);
+        if (backfilled) {
+          console.log(`Backfilled slot keys on ${backfilled} appointments`);
+        }
+      } catch (err) {
+        console.error('Appointment migration failed:', err.message);
+      }
+
       // SEED_DEMO=true inserts any missing demo records. Seeding is idempotent
       // and only touches the fixed demo IDs, so it also repairs partial data.
       if (process.env.SEED_DEMO === 'true') {
